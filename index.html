@@ -150,7 +150,7 @@ async function boot(){
   if(id){col=db.collection("data/users/"+id);col.onSnapshot(s=>{trades=s.docs.map(d=>d.data()).sort((a,b)=>String(b.id).localeCompare(String(a.id)));ready=true;$("store").textContent="Journal sirf aapke liye save hota hai.";drawLog()},()=>{$("store").textContent="Journal load nahi ho paya."});return}}catch(e){col=null}
  trades=local();ready=true;$("store").textContent="Journal sirf is browser mein save ho raha hai.";drawLog()}
 /* auto data */
-const URL_DATA="https://raw.githubusercontent.com/tgm-global/stock/data/data.json";
+const URL_DATA="https://raw.githubusercontent.com/mjain87/signal/data/data.json";
 let D=null,manualSpot=0,failed="";
 const ist=t=>new Date(t).toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"});
 function block(){
