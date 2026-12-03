@@ -2,7 +2,7 @@ name: market-data
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/5 3-10 * * 1-5"   # lagbhag 8:30 se 16:25 IST
+    - cron: "*/5 3-10 * * 1-5" # 8:30 AM se 4:25 PM IST (Mon-Fri)
 permissions:
   contents: write
 concurrency:
@@ -12,7 +12,7 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: python3 "$(find . -name fetch.py | head -n 1)"
       - name: data branch par publish
         run: |
