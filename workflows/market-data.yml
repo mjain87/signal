@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 signal-desk/fetch.py
+      - run: python3 "$(find . -name fetch.py | head -n 1)"
       - name: data branch par publish
         run: |
           mkdir out && mv data.json out/ && cd out
