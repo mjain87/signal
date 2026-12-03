@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="hi-Latn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0}</style>
+<title>F&O Signal Desk</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* layout: inputs left, sticky trade ticket right; journal below */
+:root{--bg:#eef1f4;--card:#fff;--fg:#121a24;--mut:#5a6676;--line:#d5dce4;--acc:#2447c6;--up:#0b7a4b;--down:#bd2c2c;--warn:#8a5a00;--warnbg:#fff3d6}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e131a;--card:#171e28;--fg:#e8edf3;--mut:#9aa7b8;--line:#2b3644;--acc:#8aa6ff;--up:#4fd199;--down:#ff8078;--warn:#ffd27a;--warnbg:#33280f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e131a;--card:#171e28;--fg:#e8edf3;--mut:#9aa7b8;--line:#2b3644;--acc:#8aa6ff;--up:#4fd199;--down:#ff8078;--warn:#ffd27a;--warnbg:#33280f;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 Inter,system-ui,sans-serif;padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:1060px;margin:auto;display:grid;gap:16px}
+h1,h2,.big{font-family:"Space Grotesk",system-ui,sans-serif;margin:0}
+h1{font-size:26px}h2{font-size:16px;margin-bottom:10px}
+.mut{color:var(--mut);margin:0}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
+.col{display:grid;gap:16px;min-width:0}
+section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;min-width:0}
+.f{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+label{display:grid;gap:3px;font-size:12px;color:var(--mut);align-content:end}
+input,select{font:inherit;width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg);font-variant-numeric:tabular-nums}
+button{font:600 13px Inter,sans-serif;padding:8px 12px;border-radius:4px;border:1px solid var(--acc);background:transparent;color:var(--acc);cursor:pointer}
+button.p{background:var(--acc);color:var(--card)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+a{color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.note{background:var(--warnbg);color:var(--warn);padding:8px 12px;border-radius:4px;margin:0}
+#ticket{border:2px solid var(--tone,var(--line))}
+.big{font-size:30px;color:var(--tone,var(--fg));line-height:1.2}
+.lv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);margin:12px 0;border:1px solid var(--line)}
+.lv div{background:var(--card);padding:8px}.lv b{display:block;font:700 20px "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}
+.meter{height:10px;background:var(--line);position:relative;border-radius:5px;margin:12px 0 4px}
+.meter i{position:absolute;top:-4px;width:4px;height:18px;background:var(--fg);transform:translateX(-2px)}
+.meter span{position:absolute;left:37.5%;width:25%;height:100%;background:var(--mut);opacity:.4}
+.ends{display:flex;justify-content:space-between;font-size:11px;color:var(--mut)}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{text-align:left;padding:6px 8px 6px 0;border-bottom:1px solid var(--line);white-space:nowrap}
+.up{color:var(--up)}.down{color:var(--down)}
+ul{padding-left:18px;margin:8px 0}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head><body>
+<main>
+<header class="col" style="gap:6px"><h1>F&amp;O Signal Desk</h1>
+<p class="mut">Index chunein. Screen batayegi BUY CE, BUY PE ya No Trade, strike ke saath.</p>
+<p class="note">Data free sources se aata hai aur der se aa sakta hai. Trade se pehle broker app mein spot aur premium milayein. Signal ek rule-based andaza hai, munafe ki guarantee nahi, aur rules backtest nahi hue.</p></header>
+
+<div class="grid">
+<form class="col" id="form">
+<section><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Setup</h2><div class="row"><button type="button" id="reload">Data refresh karein</button></div></div>
+<div class="f"><label>Index<select id="idx"><option value="NIFTY">Nifty 50</option><option value="BANKNIFTY">Bank Nifty</option><option value="SENSEX">Sensex</option></select></label>
+<label>Lot size<input id="lot" type="number" min="1"></label></div></section>
+<section><h2>Data status</h2><p class="mut" id="status">Data load ho raha hai…</p><ul id="news_list"></ul></section>
+<section><h2>1. Global aur pre-market (GIFT, PCR, news aap bharein)</h2><div class="f" id="g1"></div>
+<p class="mut" style="margin-top:8px"><a href="https://www.nseix.com" target="_blank" rel="noopener">GIFT Nifty</a> · <a href="https://www.investing.com/indices/major-indices" target="_blank" rel="noopener">World indices</a> · <a href="https://www.nseindia.com/reports/fii-dii" target="_blank" rel="noopener">FII/DII</a> · <a href="https://www.nseindia.com/option-chain" target="_blank" rel="noopener">Option chain</a> · <a href="https://www.moneycontrol.com/news/business/markets/" target="_blank" rel="noopener">Moneycontrol</a></p></section>
+<section><h2>2. Index levels (apne aap)</h2><div class="f" id="g2"></div></section>
+<section><h2>3. Option aur risk</h2><div class="f" id="g3"></div></section>
+</form>
+
+<div class="col">
+<section id="ticket" aria-live="polite"></section>
+<section><h2>Score kaise bana</h2><div class="wrap"><table id="why"></table></div></section>
+</div></div>
+
+<section><h2>Track record</h2><p class="mut" id="store">Journal load ho raha hai…</p><p id="stats"></p><div class="wrap"><table id="log"></table></div></section>
+<p class="mut">Lot size aur expiry din exchange badalte rehte hain; order window mein jaanch lein. Sensex lot January 2027 expiry se 25 bataya gaya hai (December tak 20). Holiday par expiry pehle wale trading din hoti hai. SEBI-registered advisor se salah lein.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const IDX={NIFTY:{lot:65,step:50},BANKNIFTY:{lot:30,step:100},SENSEX:{lot:20,step:100}};
+const G1=[["gift","GIFT Nifty change %"],["dow","Dow Jones %"],["nas","Nasdaq %"],["asia","Asian markets avg %"],["crude","Crude oil %"],["inr","USD/INR %"],["fii","FII cash net (₹ cr)"],["dii","DII cash net (₹ cr)"],["pcr","Put-Call Ratio"],["vix","India VIX"]];
+const G2=[["pc","Pichhla close"],["ph","Pichhle din high"],["pl","Pichhle din low"],["orh","9:15–9:30 high"],["orl","9:15–9:30 low"],["spot","Abhi ka spot"]];
+const G3=[["prem","Dikhaye strike ka premium (₹)"],["cap","Trading capital (₹)"],["risk","Ek trade mein max loss (₹)"],["slp","Stoploss %"],["tp","Target % (min 5)"],["chg","Charges + slippage per lot (₹)"]];
+for(const [g,l] of [["g1",G1],["g2",G2],["g3",G3]]) $(g).innerHTML=l.map(([k,t])=>`<label>${t}<input id="${k}" type="number" step="any" inputmode="decimal"></label>`).join("");
+$("g1").insertAdjacentHTML("beforeend",'<label>News ka asar (aapka andaza)<select id="news"><option value="">Chunein</option><option value="2">Bahut positive</option><option value="1">Positive</option><option value="0">Neutral</option><option value="-1">Negative</option><option value="-2">Bahut negative</option></select></label>');
+const KEYS=["idx","lot","news",...[...G1,...G2,...G3].map(x=>x[0])];
+const SAMPLE={idx:"NIFTY",lot:65,news:1,gift:0.45,dow:0.6,nas:0.8,asia:0.5,crude:-0.7,inr:-0.1,fii:1800,dii:600,pcr:1.15,vix:13.2,pc:25000,ph:25080,pl:24890,orh:25110,orl:25040,spot:25128,prem:120,cap:50000,risk:1500,slp:10,tp:15,chg:80};
+let isSample=false,cur=null;
+const num=k=>{const v=$(k).value;return v===""||!isFinite(+v)?null:+v};
+const clamp=x=>Math.max(-1,Math.min(1,x));
+const tick=x=>(Math.round(x*20)/20).toFixed(2);
+const inr=x=>"₹"+Math.round(x).toLocaleString("en-IN");
+function fill(o){for(const k of KEYS)$(k).value=o[k]??"";if(!$("idx").value)$("idx").value="NIFTY";if(!$("lot").value)$("lot").value=IDX[$("idx").value].lot}
+function factors(){
+ const pc=num("pc"),s=num("spot"),f=[];
+ const add=(n,v,w,fn)=>f.push({n,w,p:v===null?null:clamp(fn(v))*w});
+ add("GIFT Nifty",num("gift"),20,v=>v/.5);add("Dow Jones",num("dow"),8,v=>v);add("Nasdaq",num("nas"),6,v=>v/1.2);add("Asian markets",num("asia"),8,v=>v);
+ add("Crude oil",num("crude"),5,v=>-v/2);add("USD/INR",num("inr"),5,v=>-v/.4);add("FII",num("fii"),14,v=>v/2500);add("DII",num("dii"),6,v=>v/2500);
+ add("Put-Call Ratio",num("pcr"),8,v=>(v-1)/.3);add("News",num("news"),10,v=>v/2);add("Spot vs pichhla close",pc&&s?(s/pc-1)*100:null,10,v=>v/.5);
+ return f}
+function expiryToday(i){const d=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"})),w=d.getDay();
+ if(i==="SENSEX")return w===4;if(i==="NIFTY")return w===2;const n=new Date(d);n.setDate(d.getDate()+7);return w===2&&n.getMonth()!==d.getMonth()}
+function render(){
+ const f=factors(),have=f.filter(x=>x.p!==null),wt=have.reduce((a,x)=>a+x.w,0),score=wt?Math.round(have.reduce((a,x)=>a+x.p,0)/wt*100):0;
+ $("why").innerHTML="<tr><th>Signal</th><th>Points</th></tr>"+f.map(x=>`<tr><td>${x.n}</td><td class="${x.p>0?"up":x.p<0?"down":""}">${x.p===null?"khaali":(x.p>0?"+":"")+x.p.toFixed(1)+" / "+x.w}</td></tr>`).join("");
+ const i=$("idx").value,s=num("spot"),h=num("orh"),l=num("orl"),ph=num("ph"),pl=num("pl"),pc=num("pc");
+ let tone="var(--line)",title,sub,body="";cur=null;
+ const wait=block();
+ const need=[s,h,l,ph,pl,pc].some(v=>v===null||!isFinite(v));
+ if(wait){title="INTEZAAR";sub=wait}
+ else if(need||wt<40){title="Data adhoora";sub="Index levels ya zaroori signals nahi mile. Data status dekhein."}
+ else if(h<l||ph<pl||s<=0){title="Levels galat hain";sub="High, low se chhota nahi ho sakta aur spot zero se bada hona chahiye."}
+ else if(Math.abs(score)<25){title="NO TRADE";sub="Signals mile-jule hain. Aaj bina saaf direction ke paisa na lagayein."}
+ else{const ce=score>0,side=ce?"CE":"PE",strike=Math.round(s/IDX[i].step)*IDX[i].step,trig=ce?h:l,ok=ce?s>h:s<l;
+  tone=ce?"var(--up)":"var(--down)";title=(ok?"BUY ":"RUKIYE: ")+strike+" "+side;
+  sub=ok?`Spot opening range ke ${ce?"upar":"neeche"} hai, ${ce?"bullish":"bearish"} signal confirm.`:`Entry tabhi jab spot ${trig} ke ${ce?"upar":"neeche"} jaye. Tab spot aur premium dobara bharein.`;
+  const p=num("prem"),slp=num("slp"),tp=num("tp"),lot=num("lot"),cap=num("cap"),risk=num("risk"),chg=num("chg")??0;
+  if(!ok){}
+  else if(!(p>0))body=`<p class="note">${strike} ${side} ka premium bharein.</p>`;
+  else if(!(slp>0&&slp<100&&tp>=5&&lot>0&&cap>0&&risk>0&&chg>=0))body='<p class="note">Stoploss % (0–100), target % (5 ya zyada), lot, capital aur max loss sahi bharein.</p>';
+  else{const sl=p*(1-slp/100),tg=p*(1+tp/100),per=(p-sl)*lot+chg,lots=Math.max(0,Math.min(Math.floor(risk/per),Math.floor(cap/(p*lot+chg))));
+   const win=(tg-p)*lot-chg,be=win>0?Math.round(per/(per+win)*100):null;
+   body=`<div class="lv"><div>Entry<b>${tick(p)}</b></div><div class="up">Target<b>${tick(tg)}</b></div><div class="down">Stoploss<b>${tick(sl)}</b></div></div>`+
+   (lots?`<p><b>${lots} lot</b> (${lots*lot} qty) · lagat ${inr(p*lot*lots)} · target par ${inr(win*lots)} · stoploss par −${inr(per*lots)}</p>`:`<p class="note">1 lot bhi aapke capital ya max loss limit se bada hai. Yeh trade chhod dein.</p>`)+
+   `<p class="mut">${be===null?"Charges ke baad target par koi munafa nahi bachta.":`Barabar rehne ke liye har 100 mein se kam se kam ${be} trade sahi hone chahiye.`} Index ${ce?l+" ke neeche":h+" ke upar"} jaye to premium stoploss ka intezaar kiye bina nikal jayein.</p>`;
+   if(lots&&win>0)cur={idx:i,side,strike,entry:+tick(p),sl:+tick(sl),target:+tick(tg),qty:lots*lot,charges:chg*lots,score}}
+  const w=[];const v=num("vix");if(v>18)w.push("VIX ooncha hai: premium tez hilega, size chhota rakhein.");
+  if(expiryToday(i))w.push("Aaj is index ki expiry ho sakti hai: premium bahut tezi se zero ki taraf ja sakta hai.");
+  if(ce&&ph>s&&(ph-s)/s<.002)w.push("Spot pichhle din ke high ke bilkul paas hai, wahan rukawat aa sakti hai.");
+  if(!ce&&s>pl&&(s-pl)/s<.002)w.push("Spot pichhle din ke low ke bilkul paas hai, wahan support mil sakta hai.");
+  if(w.length)body+=`<ul>${w.map(x=>`<li>${x}</li>`).join("")}</ul>`}
+ $("ticket").style.setProperty("--tone",tone);
+ $("ticket").innerHTML=(isSample?'<p class="note" style="margin-bottom:10px">EXAMPLE data, aaj ka market nahi. Apne numbers bharne ke liye "Khaali karein" dabayein.</p>':"")+
+ `<div class="big">${title}</div><p class="mut">${sub}</p><div class="meter"><span></span><i style="left:${(score+100)/2}%"></i></div><div class="ends"><span>PE −100</span><span>Score ${score>0?"+":""}${score}</span><span>+100 CE</span></div>${body}<button type="button" class="p" id="save" ${cur&&!isSample?"":"disabled"}>Journal mein save karein</button> <span class="mut" id="msg"></span>`;
+ $("save").onclick=save}
+function draft(){try{localStorage.setItem("draft",JSON.stringify(Object.fromEntries(KEYS.map(k=>[k,$(k).value]))))}catch(e){}}
+$("form").addEventListener("input",e=>{if(e.target.id==="idx"){$("lot").value=IDX[e.target.value].lot;for(const k of ["pc","ph","pl","orh","orl","spot","prem","pcr"])$(k).value=""}isSample=false;render();draft()});
+$("form").onsubmit=e=>e.preventDefault();
+/* journal */
+let trades=[],col=null,ready=false;
+function local(){try{return JSON.parse(localStorage.getItem("trades"))||[]}catch(e){return[]}}
+async function put(t){if(col){await col.doc(t.id).set(t)}else{trades=[t,...trades.filter(x=>x.id!==t.id)].sort((a,b)=>b.id.localeCompare(a.id));try{localStorage.setItem("trades",JSON.stringify(trades))}catch(e){}drawLog()}}
+async function save(){if(!cur||!ready){$("msg").textContent="Journal abhi taiyar nahi.";return}const b=$("save");b.disabled=true;
+ try{await put({...cur,id:String(Date.now()),exit:null});$("msg").textContent="Save ho gaya."}catch(e){$("msg").textContent="Save nahi hua. Dobara try karein.";b.disabled=false}}
+const pnl=t=>(t.exit-t.entry)*t.qty-t.charges;
+function drawLog(){
+ const done=trades.filter(t=>typeof t.exit==="number"),wins=done.filter(t=>pnl(t)>0).length,net=done.reduce((a,t)=>a+pnl(t),0);
+ $("stats").textContent=done.length?`${done.length} band trade · ${Math.round(wins/done.length*100)}% munafe mein · net ${net<0?"−":"+"}${inr(Math.abs(net))}`:"";
+ const el=$("log");el.textContent="";
+ if(!trades.length){el.innerHTML='<tr><td class="mut">Abhi koi signal save nahi. Paper trade se shuru karein: signal save karein, din ke ant mein exit price bharein.</td></tr>';return}
+ el.innerHTML="<tr><th>Date</th><th>Trade</th><th>Entry / Target / SL</th><th>Exit price</th><th>Result</th></tr>";
+ for(const t of trades){const r=el.insertRow();const c=x=>{const d=r.insertCell();d.textContent=x;return d};
+  c(new Date(+t.id).toLocaleDateString("en-IN",{day:"2-digit",month:"short"}));c(`${t.idx} ${t.strike} ${t.side}`);c(`${t.entry} / ${t.target} / ${t.sl}`);
+  const d=c(""),inp=document.createElement("input");inp.type="number";inp.step="any";inp.min="0";inp.style.width="90px";inp.id="x"+t.id;inp.setAttribute("aria-label","Exit price");inp.value=t.exit??"";
+  inp.onchange=async()=>{const v=inp.value===""?null:+inp.value;if(v!==null&&!(v>=0))return;try{await put({...t,exit:v})}catch(e){$("store").textContent="Exit price save nahi hua. Dobara try karein."}};d.append(inp);
+  const res=c(typeof t.exit==="number"?(pnl(t)<0?"−":"+")+inr(Math.abs(pnl(t))):"khula");if(typeof t.exit==="number")res.className=pnl(t)>0?"up":"down"}}
+async function boot(){
+ try{const [db,user]=await Promise.all([window.claude?.use("db"),window.claude?.use("user")]);const id=db&&user?await user.id():null;
+  if(id){col=db.collection("data/users/"+id);col.onSnapshot(s=>{trades=s.docs.map(d=>d.data()).sort((a,b)=>String(b.id).localeCompare(String(a.id)));ready=true;$("store").textContent="Journal sirf aapke liye save hota hai.";drawLog()},()=>{$("store").textContent="Journal load nahi ho paya."});return}}catch(e){col=null}
+ trades=local();ready=true;$("store").textContent="Journal sirf is browser mein save ho raha hai.";drawLog()}
+/* auto data */
+const URL_DATA="https://raw.githubusercontent.com/tgm-global/stock/data/data.json";
+let D=null,manualSpot=0,failed="";
+const ist=t=>new Date(t).toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"});
+function block(){
+ const x=D&&D.index&&D.index[$("idx").value];if(!x)return "Is index ka data abhi nahi mila.";
+ const now=Date.now(),[hh,mm]=new Date(now).toLocaleTimeString("en-GB",{timeZone:"Asia/Kolkata",hour12:false}).split(":").map(Number),m=hh*60+mm;
+ if(x.date!==ist(now))return "Aaj ka market data nahi hai (market band ya data update nahi hua).";
+ if(m<570)return "Opening range 9:30 par poori hogi.";
+ if(m>915)return "3:15 ke baad naya intraday trade nahi.";
+ if(x.orh===null)return "Opening range ka data abhi nahi mila.";
+ const age=Math.round((now-Math.max(x.time*1000,manualSpot))/60000);
+ if(age>10)return `Spot ${age} minute purana hai. Broker app se abhi ka spot bharein ya refresh karein.`;
+ return ""}
+function apply(){
+ if(!D)return;const x=D.index[$("idx").value]||{},fl=D.flows||{},g=D.global||{};
+ for(const k of ["dow","nas","asia","crude","inr","vix"])$(k).value=g[k]??"";
+ for(const k of ["fii","dii"])$(k).value=fl[k]??"";
+ for(const k of ["pc","ph","pl","orh","orl"])$(k).value=x[k]??"";
+ if(Date.now()-manualSpot>300000)$("spot").value=x.spot??"";
+ const t=v=>new Date(v*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"});
+ $("status").textContent=(failed?failed+" ":"")+`File update: ${t(D.updated)}. `+(x.time?`Spot ka samay: ${t(x.time)}. `:"")+(fl.date?`FII/DII: ${fl.date}. `:"FII/DII nahi mila, haath se bharein. ")+(D.errors.length?`Nahi mila: ${D.errors.join(", ")}`:"");
+ const ul=$("news_list");ul.textContent="";
+ for(const n of D.news){if(!String(n.link).startsWith("https://"))continue;const li=document.createElement("li"),a=document.createElement("a");a.href=n.link;a.target="_blank";a.rel="noopener";a.textContent=n.title;li.append(a);ul.append(li)}}
+async function load(){
+ try{const r=await fetch(URL_DATA+"?t="+Date.now(),{cache:"no-store"});if(!r.ok)throw 0;D=await r.json();failed="";apply()}
+ catch(e){failed="Naya data load nahi hua.";if(D)apply();else $("status").textContent="data.json nahi mila. GitHub Actions mein market-data workflow chalayein."}
+ if(!document.activeElement||document.activeElement.tagName!=="INPUT"||!document.activeElement.closest("#log"))render()}
+$("form").addEventListener("input",e=>{if(e.target.id==="spot")manualSpot=Date.now();if(e.target.id==="idx"){manualSpot=0;apply()}render()});
+$("reload").onclick=()=>{manualSpot=0;load()};
+fill({idx:"NIFTY",cap:50000,risk:1500,slp:10,tp:15,chg:80});
+render();boot();load();setInterval(load,60000);
+</script>
+</body></html>
