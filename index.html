@@ -42,7 +42,7 @@ ul{padding-left:18px;margin:8px 0}
 <main>
 <header class="col" style="gap:6px">
   <h1>F&amp;O Signal Desk (Auto)</h1>
-  <p class="mut">Index chunein. Global cues, GIFT Nifty, FII/DII, PCR aur News analyze hokar BUY CE / BUY PE strike ke saath apne aap dikhega.</p>
+  <p class="mut">Index chunein. Global cues, GIFT Nifty, FII/DII, PCR aur News analyze hokar BUY CE / BUY PE, strike aur expiry ke saath dikhega.</p>
   <p class="note">Data free sources se aata hai. Order lagane se pehle broker app mein exact option premium check karein. SEBI-registered advisor ki salah zaroor lein.</p>
 </header>
 
@@ -66,6 +66,8 @@ ul{padding-left:18px;margin:8px 0}
             <option value="SENSEX">Sensex</option>
           </select>
         </label>
+        <label>Strike type<select id="money"><option value="0">ATM</option><option value="-1">1 strike ITM</option><option value="1">1 strike OTM</option></select></label>
+        <label>Expiry<input id="expiry" type="date"></label>
         <label>Lot size<input id="lot" type="number" min="1"></label>
       </div>
     </section>
@@ -87,7 +89,7 @@ ul{padding-left:18px;margin:8px 0}
     </section>
 
     <section>
-      <h2>3. Option Premium &amp; Profit Target (Auto + Editable)</h2>
+      <h2>3. Option Premium &amp; Profit Target</h2>
       <div class="f" id="g3"></div>
     </section>
   </form>
@@ -111,28 +113,61 @@ ul{padding-left:18px;margin:8px 0}
 
 <script>
 const $=id=>document.getElementById(id);
-const IDX={NIFTY:{lot:75,step:50},BANKNIFTY:{lot:30,step:100},SENSEX:{lot:20,step:100}};
+const IDX={NIFTY:{lot:65,step:50},BANKNIFTY:{lot:30,step:100},SENSEX:{lot:20,step:100}};
 const G1=[["gift","GIFT Nifty %"],["dow","Dow Jones %"],["nas","Nasdaq %"],["asia","Asian avg %"],["crude","Crude oil %"],["inr","USD/INR %"],["fii","FII net (₹ cr)"],["dii","DII net (₹ cr)"],["pcr","Put-Call Ratio"],["vix","India VIX"]];
 const G2=[["pc","Pichhla close"],["ph","Prev day high"],["pl","Prev day low"],["orh","9:15–9:30 high"],["orl","9:15–9:30 low"],["spot","Abhi ka spot"]];
-const G3=[["prem","Strike premium (₹)"],["cap","Capital (₹)"],["risk","Max loss/trade (₹)"],["slp","Stoploss %"],["tp","Target % (min 5)"],["chg","Charges/lot (₹)"]];
+const G3=[["prem","Premium (broker se, ₹)"],["cap","Capital (₹)"],["risk","Max loss/trade (₹)"],["slp","Stoploss %"],["tp","Target % (min 5)"],["chg","Charges/lot (₹)"]];
 
 for(const [g,l] of [["g1",G1],["g2",G2],["g3",G3]])
   $(g).innerHTML=l.map(([k,t])=>`<label>${t}<input id="${k}" type="number" step="any" inputmode="decimal"></label>`).join("");
 
 $("g1").insertAdjacentHTML("beforeend",'<label>News sentiment<select id="news"><option value="">Auto</option><option value="2">Bahut positive (+2)</option><option value="1">Positive (+1)</option><option value="0">Neutral (0)</option><option value="-1">Negative (-1)</option><option value="-2">Bahut negative (-2)</option></select></label>');
 
-const KEYS=["idx","lot","news",...[...G1,...G2,...G3].map(x=>x[0])];
-let cur=null, D=null, manualSpot=0, manualPrem=0, failed="";
+const KEYS=["idx","money","expiry","lot","news",...[...G1,...G2,...G3].map(x=>x[0])];
+let cur=null, D=null, manualSpot=0, premKey="", failed="";
+const manual=new Set();               // user ke haath se bhare fields
+const STALE_MIN=10, SPOT_HOLD=300000; // 10 min se purana data = signal band
+/* Exchange holidays (YYYY-MM-DD). NSE/BSE ki holiday list se update karte rahein. */
+const HOLIDAYS=["2027-01-26"];
 
 const num=k=>{const v=$(k).value;return v===""||!isFinite(+v)?null:+v};
 const clamp=x=>Math.max(-1,Math.min(1,x));
 const tick=x=>(Math.round(x*20)/20).toFixed(2);
 const inr=x=>"₹"+Math.round(x).toLocaleString("en-IN");
 
+const iso=d=>d.toISOString().slice(0,10);
+function nextExpiry(i,now=Date.now()){
+  const ist=new Date(now+19800000), today=iso(ist);
+  const closed=ist.getUTCHours()*60+ist.getUTCMinutes()>=930; // 3:30 PM
+  const ok=e=>e>today||(e===today&&!closed);
+  const adjust=d=>{while(HOLIDAYS.includes(iso(d))||d.getUTCDay()%6===0) d.setUTCDate(d.getUTCDate()-1); return iso(d)};
+  const base=new Date(today+"T00:00:00Z");
+  if(i==="BANKNIFTY"){ // monthly: mahine ka aakhri Tuesday
+    for(let m=0;;m++){
+      const d=new Date(Date.UTC(base.getUTCFullYear(),base.getUTCMonth()+m+1,0));
+      while(d.getUTCDay()!==2) d.setUTCDate(d.getUTCDate()-1);
+      const e=adjust(d); if(ok(e)) return e;
+    }
+  }
+  const wd=i==="SENSEX"?4:2; // Sensex Thursday, Nifty Tuesday
+  for(let n=0;;n++){
+    const d=new Date(base); d.setUTCDate(d.getUTCDate()+n);
+    if(d.getUTCDay()===wd){const e=adjust(d); if(ok(e)) return e;}
+  }
+}
+const lotFor=(i,e)=>i==="SENSEX"&&e>="2027-01-01"?25:IDX[i].lot;
+const nice=e=>e?new Date(e+"T00:00:00Z").toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric",timeZone:"UTC"}):"";
+
+function setContract(){
+  const i=$("idx").value;
+  if(!manual.has("expiry")) $("expiry").value=nextExpiry(i);
+  if(!manual.has("lot")) $("lot").value=lotFor(i,$("expiry").value);
+}
+
 function fill(o){
   for(const k of KEYS) if(o[k]!==undefined) $(k).value=o[k];
   if(!$("idx").value) $("idx").value="NIFTY";
-  if(!$("lot").value) $("lot").value=IDX[$("idx").value].lot;
+  setContract();
 }
 
 function factors(){
@@ -161,10 +196,13 @@ function marketPhase(){
   const now=Date.now();
   const [hh,mm]=new Date(now).toLocaleTimeString("en-GB",{timeZone:"Asia/Kolkata",hour12:false}).split(":").map(Number);
   const m=hh*60+mm;
+  const spotTyped=now-manualSpot<SPOT_HOLD;
   if(x.date!==istDate(now)) return {mode:"PRE",msg:"Aaj ka live session abhi chalu nahi hua (ya market band hai). Global cues ke hisab se Morning Plan neeche dekhein — live data check karne ke liye 'Off-market preview' on kar sakte hain."};
   if(m<555) return {mode:"PRE",msg:"Market 9:15 AM par khulega. Global + GIFT Nifty ke base par Morning Plan taiyar hai."};
   if(m<570) return {mode:"PRE",msg:"9:15–9:30 AM Opening Range ban rahi hai. 9:30 par exact breakout entry confirm hogi."};
   if(m>915) return {mode:"WAIT",msg:"3:15 PM ke baad naya intraday option trade lena risky hai."};
+  const age=Math.round((now/1000-x.time)/60);
+  if(!spotTyped && age>STALE_MIN) return {mode:"WAIT",msg:`Data ${age} minute purana hai, isliye signal band hai. Broker app se abhi ka spot "Abhi ka spot" mein daalein, ya data refresh karein.`};
   return {mode:"LIVE",msg:""};
 }
 
@@ -178,14 +216,17 @@ function render(){
 
   const i=$("idx").value, s=num("spot"), h=num("orh"), l=num("orl"), ph=num("ph"), pl=num("pl");
   const ce=score>=0, side=ce?"CE":"PE";
-  const strike=s?Math.round(s/IDX[i].step)*IDX[i].step:null;
+  // Strike entry (trigger) level se banti hai, taaki har refresh par na badle
+  const orb=ce?h:l, trig=orb||(ce?ph:pl), base=trig||s;
+  const strike=base?Math.round(base/IDX[i].step)*IDX[i].step+(ce?1:-1)*(+$("money").value)*IDX[i].step:null;
+  const expiry=$("expiry").value;
 
-  // Auto-fill ATM CE or PE premium from fetched data if user hasn't manually typed it
+  // Premium sirf asli option chain se (same expiry + same strike), warna user bharega
+  const key=[i,expiry,strike,side].join("|");
+  if(key!==premKey){premKey=key; manual.delete("prem"); $("prem").value="";}
   const xData=D&&D.index&&D.index[i];
-  if(xData && Date.now()-manualPrem>300000){
-    const autoPrem=ce?xData.ce_prem:xData.pe_prem;
-    if(autoPrem) $("prem").value=autoPrem;
-  }
+  const live=xData&&xData.expiry===expiry&&Date.now()/1000-xData.time<=STALE_MIN*60?xData.chain?.[strike]?.[side]:null;
+  if(!manual.has("prem")) $("prem").value=live??"";
 
   const phase=marketPhase();
   let tone="var(--line)", badge="", title="", sub="", body="";
@@ -205,26 +246,31 @@ function render(){
   } else {
     const isPre=phase.mode==="PRE";
     const ok=!isPre && h && l ? (ce ? s>h : s<l) : false;
+    const late=ok && Math.abs(s-orb)/orb>0.004;
+    const name=`${strike} ${side}`, dir=ce?"upar":"neeche";
     tone=ce?"var(--up)":"var(--down)";
-    badge=isPre ? "MORNING PRE-MARKET PLAN" : (ok ? "CONFIRMED INTRADAY SIGNAL" : "BREAKOUT KA INTEZAAR");
-    title=(ok ? "BUY " : "WATCH: ") + strike + " " + side;
+    badge=isPre ? "MORNING PRE-MARKET PLAN" : (ok ? (late?"BREAKOUT DOOR NIKAL CHUKA":"CONFIRMED INTRADAY SIGNAL") : "BREAKOUT KA INTEZAAR");
+    title=(ok&&!late ? "BUY " : "WATCH: ") + name;
 
     if(isPre){
-      sub=phase.msg + ` Agar 9:30 ke baad spot ${ce?"opening high ke upar":"opening low ke neeche"} tikta hai, to ${strike} ${side} buy karein.`;
+      sub=phase.msg + ` Strike abhi tentative hai, 9:30 ke baad opening range se final hogi (${ce?"high ke upar":"low ke neeche"} breakout par).`;
+    } else if(late){
+      sub=`Spot (${s}) trigger ${orb} se kaafi aage hai. Peeche bhaag kar entry na lein.`;
     } else if(ok){
-      sub=`Spot (${s}) opening range ke ${ce?"upar ("+h+")":"neeche ("+l+")"} nikal chuka hai. ${ce?"Bullish":"Bearish"} momentum active.`;
+      sub=`Spot (${s}) opening range ke ${dir} (${orb}) nikal chuka hai.`;
     } else {
-      const trig=ce?(h||ph):(l||pl);
-      sub=`Abhi entry na lein. Jab spot ${trig} ke ${ce?"upar":"neeche"} jaye tabhi ${strike} ${side} buy karein.`;
+      sub=`Abhi entry na lein. Jab spot ${trig??"—"} ke ${dir} jaye tabhi ${name} buy karein.`;
     }
+    sub+=` Expiry: ${nice(expiry)}.`;
 
-    const p=num("prem"), slp=num("slp")||10, tp=Math.max(5,num("tp")||15), lot=num("lot")||IDX[i].lot;
+    const p=num("prem"), slp=num("slp")||10, tp=Math.max(5,num("tp")||15), lot=num("lot")||lotFor(i,expiry);
     const cap=num("cap")||50000, risk=num("risk")||1500, chg=num("chg")??80;
 
+    if(!(p>0)) body=`<p class="note" style="margin-top:12px">Asli premium available nahi hai. Broker app mein ${i} ${nice(expiry)} ${strike} ${side} ka premium dekh kar "Premium" box mein daalein, tab Entry, Target aur Stoploss banenge.</p>`;
     if(p>0){
       const sl=p*(1-slp/100), tg=p*(1+tp/100);
       const per=(p-sl)*lot+chg;
-      const lots=Math.max(1,Math.min(Math.floor(risk/per),Math.floor(cap/(p*lot+chg))));
+      const lots=Math.max(0,Math.min(Math.floor(risk/per),Math.floor(cap/(p*lot+chg))));
       const win=(tg-p)*lot-chg;
 
       body=`<div class="lv">
@@ -232,9 +278,11 @@ function render(){
         <div class="up">Target (+${tp}%)<b>₹${tick(tg)}</b></div>
         <div class="down">Stoploss (-${slp}%)<b>₹${tick(sl)}</b></div>
       </div>
-      <p><b>Suggested Qty:</b> ${lots} lot (${lots*lot} qty) · Capital: ${inr(p*lot*lots)} · Est. Profit: <b class="up">+${inr(win*lots)}</b> · Max Loss: <b class="down">−${inr(per*lots)}</b></p>`;
+      <p class="mut">Premium: ${manual.has("prem")?"aapka bhara hua":"NSE option chain se"}</p>`+
+      (lots?`<p><b>Suggested Qty:</b> ${lots} lot (${lots*lot} qty) · Capital: ${inr(p*lot*lots)} · Est. Profit: <b class="up">+${inr(win*lots)}</b> · Stoploss par Loss: <b class="down">−${inr(per*lots)}</b></p>`
+      :`<p class="note">1 lot bhi aapki limit se bahar hai (capital chahiye ${inr(p*lot+chg)}, stoploss par loss ${inr(per)}). Ye trade na lein.</p>`);
 
-      if(ok) cur={idx:i,side,strike,entry:+tick(p),sl:+tick(sl),target:+tick(tg),qty:lots*lot,charges:chg*lots,score};
+      if(ok && !late && lots && !$("preview").checked) cur={idx:i,expiry,side,strike,entry:+tick(p),sl:+tick(sl),target:+tick(tg),qty:lots*lot,charges:chg*lots,score};
     }
   }
 
@@ -271,7 +319,7 @@ function drawLog(){
   for(const t of trades){
     const r=el.insertRow();
     r.insertCell().textContent=new Date(+t.id).toLocaleDateString("en-IN",{day:"2-digit",month:"short"});
-    r.insertCell().textContent=`${t.idx} ${t.strike} ${t.side}`;
+    r.insertCell().textContent=`${t.idx} ${nice(t.expiry)} ${t.strike} ${t.side}`;
     r.insertCell().textContent=`${t.entry} / ${t.target} / ${t.sl}`;
     const d=r.insertCell(), inp=document.createElement("input");
     inp.type="number"; inp.step="any"; inp.style.width="85px"; inp.value=t.exit??"";
@@ -288,11 +336,13 @@ const URL_DATA="https://raw.githubusercontent.com/mjain87/signal/data/data.json"
 function apply(){
   if(!D) return;
   const idxKey=$("idx").value, x=D.index[idxKey]||{}, fl=D.flows||{}, g=D.global||{};
-  for(const k of ["gift","dow","nas","asia","crude","inr","vix"]) $(k).value=g[k]??"";
-  if(g.news_score!==undefined) $("news").value=String(g.news_score);
-  for(const k of ["fii","dii"]) $(k).value=fl[k]??"";
-  for(const k of ["pc","ph","pl","orh","orl","pcr"]) $(k).value=x[k]??"";
-  if(Date.now()-manualSpot>300000) $("spot").value=x.spot??"";
+  const put=(k,v)=>{if(!manual.has(k)) $(k).value=v??""};
+  for(const k of ["gift","dow","nas","asia","crude","inr","vix"]) put(k,g[k]);
+  put("news",g.news_score===undefined?"":String(g.news_score));
+  for(const k of ["fii","dii"]) put(k,fl[k]);
+  for(const k of ["pc","ph","pl","orh","orl","pcr"]) put(k,x[k]);
+  if(Date.now()-manualSpot>SPOT_HOLD) $("spot").value=x.spot??"";
+  setContract();
 
   const t=v=>new Date(v*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"});
   $("status").textContent=`Last update: ${t(D.updated)} | ${idxKey} Spot: ${x.spot||"—"} (${x.date||"—"})`+(fl.date?` | FII/DII: ${fl.date}`:"");
@@ -318,14 +368,20 @@ async function load(){
 }
 
 $("form").addEventListener("input",e=>{
-  if(e.target.id==="spot") manualSpot=Date.now();
-  if(e.target.id==="prem") manualPrem=Date.now();
-  if(e.target.id==="idx"){$("lot").value=IDX[e.target.value].lot; manualSpot=0; manualPrem=0; apply();}
+  const id=e.target.id;
+  if(id==="spot") manualSpot=e.target.value?Date.now():0;
+  else if(id==="idx"){
+    for(const k of ["expiry","lot","pc","ph","pl","orh","orl","pcr","prem"]) manual.delete(k);
+    manualSpot=0; setContract(); apply();
+  } else if(!["money","preview"].includes(id)){
+    e.target.value?manual.add(id):manual.delete(id);
+    if(id==="expiry"){manual.delete("lot"); setContract();}
+  }
   render();
 });
-$("reload").onclick=()=>{manualSpot=0; manualPrem=0; load();};
+$("reload").onclick=()=>{manualSpot=0; for(const k of [...manual]) if(!["expiry","lot","cap","risk","slp","tp","chg"].includes(k)) manual.delete(k); premKey=""; load();};
 
-fill({idx:"NIFTY",lot:75,cap:50000,risk:1500,slp:10,tp:15,chg:80});
+fill({idx:"NIFTY",money:"0",cap:50000,risk:1500,slp:10,tp:15,chg:80});
 drawLog(); load(); setInterval(load,60000);
 </script>
 </body></html>
