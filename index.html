@@ -238,7 +238,7 @@ function render(){
   } else if(phase.mode==="WAIT"){
     title="NO NEW TRADE";
     sub=phase.msg;
-  } else if(Math.abs(score)<18){
+  } else if(Math.abs(score)<14){
     tone="var(--warn)";
     badge="SIDEWAYS / MIXED TREND";
     title="NO TRADE (Wait)";
