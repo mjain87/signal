@@ -1,9 +1,9 @@
 """
 Market data collector & analyzer for F&O Signal Desk.
 Fetches Global cues, GIFT Nifty, India VIX, Nifty/BankNifty/Sensex,
-FII/DII, Option Chain (PCR + ATM CE/PE Premium), and News Sentiment.
+FII/DII, Option Chain (PCR + Real CE/PE Premium), and News Sentiment.
 """
-import json, time, math, urllib.request, urllib.parse, http.cookiejar
+import json, time, urllib.request, urllib.parse, http.cookiejar
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 
@@ -20,7 +20,7 @@ errors = []
 INDEX_CFG = {
     "NIFTY": {"yahoo": "^NSEI", "nse": "NIFTY", "step": 50},
     "BANKNIFTY": {"yahoo": "^NSEBANK", "nse": "BANKNIFTY", "step": 100},
-    "SENSEX": {"yahoo": "^BSESN", "nse": "SENSEX", "step": 100},
+    "SENSEX": {"yahoo": "^BSESN", "nse": None, "step": 100},
 }
 
 POS_WORDS = {
@@ -69,31 +69,26 @@ def change(sym):
     return round((price / prev - 1) * 100, 2)
 
 def fetch_gift_nifty():
-    # Try NiftyTrader / public GIFT Nifty feed, fallback to Nifty futures/proxy
-    try:
-        raw = get("https://webapi.niftytrader.in/webapi/symbol/ps-stock-data?symbol=GIFT+NIFTY",
-                  {"Referer": "https://www.niftytrader.in/"}, timeout=12)
-        js = json.loads(raw)
-        d = js.get("resultData") or js.get("data") or {}
-        if isinstance(d, list) and d:
-            d = d[0]
-        chg = d.get("pChange") or d.get("change_percent") or d.get("perChange")
-        if chg is not None:
-            return round(float(chg), 2)
-    except Exception:
-        pass
-    # Fallback: Yahoo Nifty 50 / SGX-equivalent intraday proxy if live
-    return change("^NSEI")
+    # Sirf asli GIFT Nifty feed. Na mile to None (Nifty 50 ko GIFT Nifty bata kar nahi dikhate)
+    raw = get("https://webapi.niftytrader.in/webapi/symbol/ps-stock-data?symbol=GIFT+NIFTY",
+              {"Referer": "https://www.niftytrader.in/"}, timeout=12)
+    js = json.loads(raw)
+    d = js.get("resultData") or js.get("data") or {}
+    if isinstance(d, list) and d:
+        d = d[0]
+    for k in ("pChange", "change_percent", "perChange"):
+        if d.get(k) is not None:
+            return round(float(d[k]), 2)
+    raise ValueError("no GIFT value")
 
 def nse_session():
     get("https://www.nseindia.com", {"Accept": "text/html,application/xhtml+xml"}, timeout=12)
 
-def fetch_option_chain(nse_sym, spot, step, vix):
-    atm = round(spot / step) * step
-    pcr = None
-    ce_ltp = None
-    pe_ltp = None
-
+def fetch_option_chain(nse_sym, spot, step):
+    """Sirf asli NSE data. Block ho to khali lautata hai, koi andaza nahi."""
+    out = {"pcr": None, "expiry": None, "chain": {}}
+    if nse_sym is None:  # Sensex BSE par hai, NSE option chain mein nahi milta
+        return out
     try:
         nse_session()
         raw = get(
@@ -101,37 +96,28 @@ def fetch_option_chain(nse_sym, spot, step, vix):
             {"Referer": "https://www.nseindia.com/option-chain"},
             timeout=15,
         )
-        oc = json.loads(raw)
-        records = oc.get("records", {})
-        tot_pe = records.get("totalPutOI") or oc.get("filtered", {}).get("PE", {}).get("totOI", 0)
-        tot_ce = records.get("totalCallOI") or oc.get("filtered", {}).get("CE", {}).get("totOI", 0)
+        records = json.loads(raw)["records"]
+        today = datetime.now(IST).date()
+        parse = lambda s: datetime.strptime(s, "%d-%b-%Y").date()
+        expiry = min((e for e in records["expiryDates"] if parse(e) >= today), key=parse)
+        rows = [r for r in records["data"] if r.get("expiryDate") == expiry]
+        tot_ce = sum(r.get("CE", {}).get("openInterest", 0) for r in rows)
+        tot_pe = sum(r.get("PE", {}).get("openInterest", 0) for r in rows)
         if tot_ce and tot_pe:
-            pcr = round(tot_pe / tot_ce, 2)
-
-        data_rows = oc.get("filtered", {}).get("data") or records.get("data") or []
-        for row in data_rows:
-            if row.get("strikePrice") == atm:
-                if "CE" in row and row["CE"].get("lastPrice"):
-                    ce_ltp = round(float(row["CE"]["lastPrice"]), 2)
-                if "PE" in row and row["PE"].get("lastPrice"):
-                    pe_ltp = round(float(row["PE"]["lastPrice"]), 2)
-                break
+            out["pcr"] = round(tot_pe / tot_ce, 2)
+        for r in rows:
+            k = r.get("strikePrice")
+            if k and abs(k - spot) <= 15 * step:
+                out["chain"][str(int(k))] = {
+                    "CE": r.get("CE", {}).get("lastPrice") or None,
+                    "PE": r.get("PE", {}).get("lastPrice") or None,
+                }
+        out["expiry"] = parse(expiry).isoformat()
     except Exception as e:
         errors.append(f"{nse_sym}_oc: {type(e).__name__}")
+    return out
 
-    # Black-Scholes ATM fallback estimate when NSE blocks cloud IP (so Entry/Target/SL still work)
-    if ce_ltp is None or pe_ltp is None:
-        iv = (vix or 14.0) / 100.0
-        t_years = 3.0 / 365.0  # avg 3 trading days to expiry
-        est = max(15.0, round(0.4 * spot * iv * math.sqrt(t_years), 2))
-        if ce_ltp is None:
-            ce_ltp = est
-        if pe_ltp is None:
-            pe_ltp = est
-
-    return {"atm": atm, "pcr": pcr, "ce_prem": ce_ltp, "pe_prem": pe_ltp}
-
-def fetch_index(key, cfg, vix):
+def fetch_index(key, cfg):
     meta, intra = chart(cfg["yahoo"], "5m", "5d")
     _, daily = chart(cfg["yahoo"], "1d", "1mo")
     t = meta["regularMarketTime"]
@@ -144,7 +130,7 @@ def fetch_index(key, cfg, vix):
     ok = done and len(opening) >= 2
 
     spot = round(meta["regularMarketPrice"], 2)
-    oc = fetch_option_chain(cfg["nse"], spot, cfg["step"], vix)
+    oc = fetch_option_chain(cfg["nse"], spot, cfg["step"])
 
     return {
         "spot": spot,
@@ -155,10 +141,9 @@ def fetch_index(key, cfg, vix):
         "pl": round(prev["l"], 2),
         "orh": round(max(b["h"] for b in opening), 2) if ok else None,
         "orl": round(min(b["l"] for b in opening), 2) if ok else None,
-        "atm": oc["atm"],
         "pcr": oc["pcr"],
-        "ce_prem": oc["ce_prem"],
-        "pe_prem": oc["pe_prem"],
+        "expiry": oc["expiry"],
+        "chain": oc["chain"],
     }
 
 def fetch_fiidii():
@@ -230,7 +215,7 @@ def main():
 
     idx_data = {}
     for k, cfg in INDEX_CFG.items():
-        idx_data[k] = safe(k, lambda c=cfg, key=k: fetch_index(key, c, g["vix"]))
+        idx_data[k] = safe(k, lambda c=cfg, key=k: fetch_index(key, c))
 
     data = {
         "updated": int(time.time()),
